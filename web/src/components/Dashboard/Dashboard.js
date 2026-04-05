@@ -1,12 +1,24 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from '../Sidebar/Sidebar';
 import './Dashboard.css';
 import { supabase } from '../../config/supabaseClient';
 
+const roleMenuAccess = {
+  student: ['dashboard', 'voting-poll', 'result', 'profile'],
+  teacher: ['dashboard', 'poll-request', 'result', 'profile'],
+  admin: ['dashboard', 'user-verification', 'poll-request', 'result', 'profile']
+};
+
 function Dashboard() {
   const ADMIN_EMAIL = 'cit.admin@cit.edu';
-  const [user, setUser] = useState(null);
-  const [activeMenu, setActiveMenu] = useState('dashboard');
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || 'null');
+    } catch (_error) {
+      return null;
+    }
+  });
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [showPasswordForm, setShowPasswordForm] = useState(false);
@@ -21,6 +33,19 @@ function Dashboard() {
     confirmPassword: ''
   });
   const avatarObjectUrlRef = useRef('');
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const menuFromPath = location.pathname.replace(/^\//, '');
+  const activeMenu = menuFromPath === '' || menuFromPath === 'dashboard' ? 'dashboard' : menuFromPath;
+  const menuLabels = {
+    dashboard: 'Dashboard',
+    'voting-poll': 'Voting Poll',
+    'poll-request': 'VoteCast',
+    result: 'Result',
+    profile: 'Profile',
+    'user-verification': 'User Verification'
+  };
 
   const getDefaultAvatarUrl = (nameOrEmail) =>
     `https://ui-avatars.com/api/?name=${encodeURIComponent(nameOrEmail)}&background=4a0000&color=fff`;
@@ -141,23 +166,7 @@ function Dashboard() {
     window.location.href = '/login';
   };
 
-  const handleMenuClick = (menuItem) => {
-    if (menuItem === 'user-verification' && user?.role !== 'admin') {
-      setProfileMessage('Only admins can access User Verification.');
-      return;
-    }
-
-    setActiveMenu(menuItem);
-    setProfileMessage('');
-    setShowPasswordForm(false);
-    setPasswordForm({
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: ''
-    });
-  };
-
-  const loadVerificationUsers = async () => {
+  const loadVerificationUsers = useCallback(async () => {
     setLoadingVerificationUsers(true);
     setVerificationError('');
     try {
@@ -223,8 +232,8 @@ function Dashboard() {
         }
       }
 
-      if (normalizedUsers.length === 0 && profileErrorMessage && !verificationError) {
-        setVerificationError(profileErrorMessage);
+      if (normalizedUsers.length === 0 && profileErrorMessage) {
+        setVerificationError((current) => current || profileErrorMessage);
       }
 
       setVerificationSource(source);
@@ -235,7 +244,7 @@ function Dashboard() {
     } finally {
       setLoadingVerificationUsers(false);
     }
-  };
+  }, [ADMIN_EMAIL]);
 
   const updateUserRole = async (targetUserId, nextRole) => {
     if (user?.role !== 'admin') {
@@ -445,13 +454,36 @@ function Dashboard() {
   }, []);
 
   useEffect(() => {
+    const validMenus = ['dashboard', 'voting-poll', 'poll-request', 'result', 'profile', 'user-verification'];
+    if (!validMenus.includes(activeMenu)) {
+      navigate('/dashboard', { replace: true });
+      return;
+    }
+
+    const normalizedRole = (user?.role || 'student').toLowerCase();
+    const allowedMenus = roleMenuAccess[normalizedRole] || roleMenuAccess.student;
+    if (!allowedMenus.includes(activeMenu)) {
+      navigate('/dashboard', { replace: true });
+      return;
+    }
+
+    setProfileMessage('');
+    setShowPasswordForm(false);
+    setPasswordForm({
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: ''
+    });
+  }, [activeMenu, navigate, user]);
+
+  useEffect(() => {
     if (activeMenu === 'user-verification' && user?.role === 'admin') {
       loadVerificationUsers();
     }
-  }, [activeMenu, user]);
+  }, [activeMenu, loadVerificationUsers, user]);
 
   if (!user) {
-    return <div className="loading">Loading...</div>;
+    return null;
   }
 
   const studentUsers = verificationUsers.filter((entry) => (entry.role || 'student') === 'student');
@@ -492,15 +524,14 @@ function Dashboard() {
     <div className="dashboard-container">
       <Sidebar 
         activeMenu={activeMenu}
-        onMenuClick={handleMenuClick}
         onLogout={handleLogout}
-        isAdmin={user?.role === 'admin'}
+        role={user?.role}
       />
 
       {/* Main content */}
       <div className="main-content">
         <header className="dashboard-header">
-          <h1>{activeMenu.charAt(0).toUpperCase() + activeMenu.slice(1).replace('-', ' ')}</h1>
+          <h1>{menuLabels[activeMenu] || 'Dashboard'}</h1>
           <div className="user-info">
             <span>Welcome, {user.username || user.email}</span>
           </div>
@@ -516,13 +547,22 @@ function Dashboard() {
             </>
           )}
 
+          {activeMenu === 'voting-poll' && (
+            <div className="content-section">
+              <h2>Voting Poll</h2>
+              <p>Students can view and participate in available polls in this section.</p>
+            </div>
+          )}
+
           {activeMenu === 'poll-request' && (
             <div className="content-section">
-              <h2>Poll Reqest</h2>
+              <h2>VoteCast</h2>
               {user.role === 'admin' ? (
-                <p>Admin can review and verify poll requests in this section.</p>
+                <p>Admin can review and verify VoteCast entries in this section.</p>
+              ) : user.role === 'teacher' ? (
+                <p>Teachers can submit and manage VoteCast entries in this section.</p>
               ) : (
-                <p>Students can submit poll requests here and wait for admin verification.</p>
+                <p>You do not have access to VoteCast in this account role.</p>
               )}
             </div>
           )}

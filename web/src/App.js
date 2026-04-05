@@ -63,11 +63,13 @@ function App() {
     const checkSession = async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        await ensureDefaultAdmin(session);
         setSession(session);
+        setInitialized(true);
+
+        // Seed in the background so first paint is not blocked by a network call.
+        ensureDefaultAdmin(session);
       } catch (error) {
         console.error('Error checking session:', error);
-      } finally {
         setInitialized(true);
       }
     };
@@ -94,6 +96,13 @@ function App() {
         <Route path="/login" element={!session ? <Login /> : <Navigate to="/dashboard" replace />} />
         <Route path="/register" element={!session ? <Register /> : <Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={session ? <Dashboard /> : <Navigate to="/login" replace />} />
+        <Route path="/voting-poll" element={session ? <Dashboard /> : <Navigate to="/login" replace />} />
+        <Route path="/poll-request" element={session ? <Dashboard /> : <Navigate to="/login" replace />} />
+        <Route path="/request" element={<Navigate to="/poll-request" replace />} />
+        <Route path="/result" element={session ? <Dashboard /> : <Navigate to="/login" replace />} />
+        <Route path="/profile" element={session ? <Dashboard /> : <Navigate to="/login" replace />} />
+        <Route path="/user-verification" element={session ? <Dashboard /> : <Navigate to="/login" replace />} />
+        <Route path="/dashboard/*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </Router>
   );

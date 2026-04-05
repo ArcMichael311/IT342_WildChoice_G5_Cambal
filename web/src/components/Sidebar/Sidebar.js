@@ -1,4 +1,5 @@
 import React from 'react';
+import { NavLink } from 'react-router-dom';
 import './Sidebar.css';
 import HomeIcon from './Sidebar Icons/Home.png';
 import VotePollIcon from './Sidebar Icons/Vote Poll.png';
@@ -7,50 +8,49 @@ import ProfileIcon from './Sidebar Icons/Profile.png';
 import VerifiedUserIcon from './Sidebar Icons/verified-user.png';
 import LogoutIcon from './Sidebar Icons/logout.png';
 
-function Sidebar({ activeMenu, onMenuClick, onLogout, isAdmin }) {
+function Sidebar({ activeMenu, onLogout, role }) {
+  const normalizedRole = (role || 'student').toLowerCase();
+
+  const menuByRole = {
+    student: [
+      { key: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: HomeIcon },
+      { key: 'voting-poll', label: 'Voting Poll', path: '/voting-poll', icon: VotePollIcon },
+      { key: 'result', label: 'Result', path: '/result', icon: ResultIcon },
+      { key: 'profile', label: 'Profile', path: '/profile', icon: ProfileIcon }
+    ],
+    teacher: [
+      { key: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: HomeIcon },
+      { key: 'poll-request', label: 'VoteCast', path: '/poll-request', icon: VotePollIcon },
+      { key: 'result', label: 'Result', path: '/result', icon: ResultIcon },
+      { key: 'profile', label: 'Profile', path: '/profile', icon: ProfileIcon }
+    ],
+    admin: [
+      { key: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: HomeIcon },
+      { key: 'user-verification', label: 'User Verification', path: '/user-verification', icon: VerifiedUserIcon },
+      { key: 'poll-request', label: 'VoteCast', path: '/poll-request', icon: VotePollIcon },
+      { key: 'result', label: 'Result', path: '/result', icon: ResultIcon },
+      { key: 'profile', label: 'Profile', path: '/profile', icon: ProfileIcon }
+    ]
+  };
+
+  const menuItems = menuByRole[normalizedRole] || menuByRole.student;
+
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
         <h2>WildChoice</h2>
       </div>
       <nav className="sidebar-menu">
-        <button
-          className={`menu-item ${activeMenu === 'dashboard' ? 'active' : ''}`}
-          onClick={() => onMenuClick('dashboard')}
-        >
-          <img src={HomeIcon} alt="Dashboard" className="menu-icon" />
-          <span>Dashboard</span>
-        </button>
-        <button
-          className={`menu-item ${activeMenu === 'poll-request' ? 'active' : ''}`}
-          onClick={() => onMenuClick('poll-request')}
-        >
-          <img src={VotePollIcon} alt="Poll Reqest" className="menu-icon" />
-          <span>Poll Reqest</span>
-        </button>
-        {isAdmin && (
-          <button
-            className={`menu-item ${activeMenu === 'user-verification' ? 'active' : ''}`}
-            onClick={() => onMenuClick('user-verification')}
+        {menuItems.map((item) => (
+          <NavLink
+            key={item.key}
+            to={item.path}
+            className={`menu-item ${activeMenu === item.key ? 'active' : ''}`}
           >
-            <img src={VerifiedUserIcon} alt="User Verification" className="menu-icon" />
-            <span>User Verification</span>
-          </button>
-        )}
-        <button
-          className={`menu-item ${activeMenu === 'result' ? 'active' : ''}`}
-          onClick={() => onMenuClick('result')}
-        >
-          <img src={ResultIcon} alt="Result" className="menu-icon" />
-          <span>Result</span>
-        </button>
-        <button
-          className={`menu-item ${activeMenu === 'profile' ? 'active' : ''}`}
-          onClick={() => onMenuClick('profile')}
-        >
-          <img src={ProfileIcon} alt="Profile" className="menu-icon" />
-          <span>Profile</span>
-        </button>
+            <img src={item.icon} alt={item.label} className="menu-icon" />
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
         <button
           className="menu-item logout"
           onClick={onLogout}
