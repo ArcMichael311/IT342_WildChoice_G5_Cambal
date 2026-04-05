@@ -33,22 +33,77 @@ function Login() {
         return;
       }
 
-      // Save user data to localStorage
-      const username = authData.user.user_metadata?.username || authData.user.email.split('@')[0];
-      const profileRole = authData.user.user_metadata?.role || 'student';
+      const metadataUsername = authData.user.user_metadata?.username || authData.user.email.split('@')[0];
+      const metadataRole = authData.user.user_metadata?.role || '';
+      let resolvedUsername = metadataUsername;
+      let role = metadataRole || 'student';
 
+      // Current profile row (id-based)
       const { data: profileData } = await supabase
         .from('profiles')
-        .select('role')
+        .select('username, role')
         .eq('id', authData.user.id)
         .maybeSingle();
 
-      const role = profileData?.role || profileRole;
+      if (profileData?.username) {
+        resolvedUsername = profileData.username;
+      }
+      if (profileData?.role) {
+        role = profileData.role;
+      }
+
+      // Legacy profile rows sometimes used email as key path.
+      if ((!profileData?.role || !profileData?.username) && authData.user.email) {
+        const { data: emailProfileData } = await supabase
+          .from('profiles')
+          .select('username, role')
+          .eq('email', authData.user.email)
+          .maybeSingle();
+
+        if (emailProfileData?.username && !profileData?.username) {
+          resolvedUsername = emailProfileData.username;
+        }
+        if (emailProfileData?.role && !profileData?.role) {
+          role = emailProfileData.role;
+        }
+      }
+
+      // Legacy accounts may have role in users table.
+      if (authData.user.email && !profileData?.role) {
+        const { data: legacyUserData } = await supabase
+          .from('users')
+          .select('username, role')
+          .eq('email', authData.user.email)
+          .maybeSingle();
+
+        if (legacyUserData?.username && !profileData?.username) {
+          resolvedUsername = legacyUserData.username;
+        }
+        if (legacyUserData?.role) {
+          role = legacyUserData.role;
+        }
+      }
+
+      if ((authData.user.email || '').toLowerCase() === 'cit.admin@cit.edu') {
+        role = 'admin';
+      }
+
+      const existingMetadataRole = authData.user.user_metadata?.role || '';
+      const existingMetadataUsername = authData.user.user_metadata?.username || '';
+      if (existingMetadataRole !== role || existingMetadataUsername !== resolvedUsername) {
+        await supabase.auth.updateUser({
+          data: {
+            ...authData.user.user_metadata,
+            role,
+            username: resolvedUsername
+          }
+        });
+      }
 
       await supabase.from('profiles').upsert({
         id: authData.user.id,
         email: authData.user.email,
-        username,
+        username: resolvedUsername,
         role,
         created_at: authData.user.created_at || new Date().toISOString()
       });
@@ -56,7 +111,7 @@ function Login() {
       localStorage.setItem('token', authData.session.access_token);
       localStorage.setItem('user', JSON.stringify({
         userId: authData.user.id,
-        username: username,
+        username: resolvedUsername,
         email: authData.user.email,
         role,
         accountCreated: authData.user.created_at || ''

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from '../Sidebar/Sidebar';
 import Profile from '../Profile/Profile';
@@ -25,10 +25,6 @@ function Dashboard() {
       return null;
     }
   });
-  const [verificationUsers, setVerificationUsers] = useState([]);
-  const [verificationSource, setVerificationSource] = useState('profiles');
-  const [loadingVerificationUsers, setLoadingVerificationUsers] = useState(false);
-  const [verificationError, setVerificationError] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -58,25 +54,71 @@ function Dashboard() {
 
         const localUser = JSON.parse(localStorage.getItem('user') || '{}');
         let resolvedRole = authUser.user_metadata?.role || localUser.role || 'student';
+        let resolvedUsername = authUser.user_metadata?.username || localUser.username || authUser.email;
 
         const { data: profileData } = await supabase
           .from('profiles')
-          .select('role')
+          .select('username, role')
           .eq('id', authUser.id)
           .maybeSingle();
 
+        if (profileData?.username) {
+          resolvedUsername = profileData.username;
+        }
         if (profileData?.role) {
           resolvedRole = profileData.role;
+        }
+
+        if ((!profileData?.role || !profileData?.username) && authUser.email) {
+          const { data: emailProfileData } = await supabase
+            .from('profiles')
+            .select('username, role')
+            .eq('email', authUser.email)
+            .maybeSingle();
+
+          if (emailProfileData?.username && !profileData?.username) {
+            resolvedUsername = emailProfileData.username;
+          }
+          if (emailProfileData?.role && !profileData?.role) {
+            resolvedRole = emailProfileData.role;
+          }
+        }
+
+        if (authUser.email && !profileData?.role) {
+          const { data: legacyUserData } = await supabase
+            .from('users')
+            .select('username, role')
+            .eq('email', authUser.email)
+            .maybeSingle();
+
+          if (legacyUserData?.username && !profileData?.username) {
+            resolvedUsername = legacyUserData.username;
+          }
+          if (legacyUserData?.role) {
+            resolvedRole = legacyUserData.role;
+          }
         }
 
         if (authUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
           resolvedRole = 'admin';
         }
 
+        const currentMetadataRole = authUser.user_metadata?.role || '';
+        const currentMetadataUsername = authUser.user_metadata?.username || '';
+        if (currentMetadataRole !== resolvedRole || currentMetadataUsername !== resolvedUsername) {
+          await supabase.auth.updateUser({
+            data: {
+              ...authUser.user_metadata,
+              role: resolvedRole,
+              username: resolvedUsername
+            }
+          });
+        }
+
         await supabase.from('profiles').upsert({
           id: authUser.id,
           email: authUser.email,
-          username: authUser.user_metadata?.username || localUser.username || authUser.email,
+          username: resolvedUsername,
           role: resolvedRole,
           created_at: authUser.created_at || new Date().toISOString()
         });
@@ -86,7 +128,7 @@ function Dashboard() {
         const normalizedUser = {
           userId: authUser.id,
           email: authUser.email,
-          username: authUser.user_metadata?.username || localUser.username || authUser.email,
+          username: resolvedUsername,
           role: resolvedRole,
           accountCreated: authUser.created_at || localUser.accountCreated || '',
           avatarPath,
@@ -111,132 +153,6 @@ function Dashboard() {
     window.location.href = '/login';
   };
 
-  const loadVerificationUsers = useCallback(async () => {
-    setLoadingVerificationUsers(true);
-    setVerificationError('');
-    try {
-      let profileErrorMessage = '';
-      const { data: profileRows, error: profileError } = await supabase
-        .from('profiles')
-        .select('id, email, username, role, created_at')
-        .order('created_at', { ascending: true });
-
-      if (profileError) {
-        profileErrorMessage = profileError.message || 'Unable to load users from profiles.';
-      }
-
-      let normalizedUsers = (profileRows || []).map((entry) => ({
-        id: entry.id,
-        idField: 'id',
-        email: entry.email,
-        username: entry.username || entry.email?.split('@')[0] || 'N/A',
-        role: entry.role || 'student',
-        created_at: entry.created_at
-      }));
-
-      normalizedUsers = normalizedUsers.filter(
-        (entry) => (entry.email || '').toLowerCase() !== ADMIN_EMAIL.toLowerCase()
-      );
-
-      let source = 'profiles';
-
-      // Fallback: support projects that already store users in a users table.
-      if (normalizedUsers.length === 0) {
-        const { data: userRows, error: usersError } = await supabase
-          .from('users')
-          .select('*');
-
-        if (!usersError && Array.isArray(userRows) && userRows.length > 0) {
-          source = 'users';
-          normalizedUsers = userRows
-            .map((entry) => {
-              const resolvedId = entry.id || entry.user_id;
-              const idField = entry.id ? 'id' : 'user_id';
-
-              if (!resolvedId) {
-                return null;
-              }
-
-              return {
-                id: resolvedId,
-                idField,
-                email: entry.email || 'N/A',
-                username: entry.username || entry.email?.split('@')[0] || 'N/A',
-                role: entry.role || 'student',
-                created_at: entry.created_at || ''
-              };
-            })
-            .filter(
-              (entry) =>
-                entry && (entry.email || '').toLowerCase() !== ADMIN_EMAIL.toLowerCase()
-            );
-        } else if (usersError && profileErrorMessage) {
-          setVerificationError(`${profileErrorMessage} Fallback users query also failed: ${usersError.message || 'Unable to load users table.'}`);
-        } else if (usersError && !profileErrorMessage) {
-          setVerificationError(usersError.message || 'Unable to load users for verification.');
-        }
-      }
-
-      if (normalizedUsers.length === 0 && profileErrorMessage) {
-        setVerificationError((current) => current || profileErrorMessage);
-      }
-
-      setVerificationSource(source);
-      setVerificationUsers(normalizedUsers);
-    } catch (err) {
-      console.error('Failed to load verification users', err);
-      setVerificationError('Unable to load users for verification.');
-    } finally {
-      setLoadingVerificationUsers(false);
-    }
-  }, [ADMIN_EMAIL]);
-
-  const updateUserRole = async (targetUserId, nextRole) => {
-    if (user?.role !== 'admin') {
-      setVerificationError('Only admins can update user roles.');
-      return;
-    }
-
-    if (targetUserId === user.userId) {
-      setVerificationError('Admin account role cannot be changed.');
-      return;
-    }
-
-    try {
-      const targetEntry = verificationUsers.find((entry) => entry.id === targetUserId);
-      const targetIdField = targetEntry?.idField || 'id';
-
-      const { error } = await supabase
-        .from(verificationSource)
-        .update({ role: nextRole })
-        .eq(targetIdField, targetUserId);
-
-      if (error) {
-        setVerificationError(error.message || 'Failed to update user role.');
-        return;
-      }
-
-      setVerificationUsers((prevUsers) =>
-        prevUsers.map((entry) =>
-          entry.id === targetUserId
-            ? {
-                ...entry,
-                role: nextRole
-              }
-            : entry
-        )
-      );
-      setVerificationError(
-        nextRole === 'teacher'
-          ? 'User promoted to teacher successfully.'
-          : 'Teacher demoted to student successfully.'
-      );
-    } catch (err) {
-      console.error('Failed to update user role', err);
-      setVerificationError('Failed to update user role.');
-    }
-  };
-
   useEffect(() => {
     const validMenus = ['dashboard', 'voting-poll', 'poll-request', 'result', 'profile', 'user-verification'];
     if (!validMenus.includes(activeMenu)) {
@@ -250,14 +166,7 @@ function Dashboard() {
       navigate('/dashboard', { replace: true });
       return;
     }
-
   }, [activeMenu, navigate, user]);
-
-  useEffect(() => {
-    if (activeMenu === 'user-verification' && user?.role === 'admin') {
-      loadVerificationUsers();
-    }
-  }, [activeMenu, loadVerificationUsers, user]);
 
   if (!user) {
     return null;
@@ -286,7 +195,7 @@ function Dashboard() {
           )}
 
           {activeMenu === 'voting-poll' && (
-            <VotingPoll />
+            <VotingPoll user={user} />
           )}
 
           {activeMenu === 'poll-request' && (
@@ -294,7 +203,7 @@ function Dashboard() {
           )}
 
           {activeMenu === 'result' && (
-            <Result />
+            <Result user={user} />
           )}
 
           {activeMenu === 'profile' && (
@@ -302,13 +211,7 @@ function Dashboard() {
           )}
 
           {activeMenu === 'user-verification' && (
-            <UserVerification
-              user={user}
-              loadingVerificationUsers={loadingVerificationUsers}
-              verificationError={verificationError}
-              verificationUsers={verificationUsers}
-              onUpdateUserRole={updateUserRole}
-            />
+            <UserVerification user={user} />
           )}
         </div>
       </div>
