@@ -1,46 +1,64 @@
 package com.example.wildchoice
 
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.wildchoice.ui.theme.WildChoiceTheme
+import android.util.Log
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.example.wildchoice.ui.authentication.LoginFragment
+import com.example.wildchoice.ui.dashboard.DashboardActivity
+import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity(), LoginFragment.AuthListener {
+    private lateinit var repository: WildChoiceRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            WildChoiceTheme {
-                // A surface container using the 'background' color from the theme
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    Greeting("Android")
-                }
+        setContentView(R.layout.activity_main)
+        
+        repository = WildChoiceRepository()
+        
+        if (!repository.hasConfiguration()) {
+            Log.e("MainActivity", "Supabase not configured")
+            // TODO: Show configuration error
+            return
+        }
+        
+        // Check for existing session
+        lifecycleScope.launch {
+            val user = repository.restoreSession(this@MainActivity)
+            if (user != null) {
+                // User has valid session, go to dashboard
+                navigateToDashboard()
+            } else {
+                // No session, show login
+                showLoginFragment()
             }
         }
     }
-}
 
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
+    private fun showLoginFragment() {
+        val transaction = supportFragmentManager.beginTransaction()
+        transaction.replace(R.id.fragment_container, LoginFragment())
+        transaction.addToBackStack(null)
+        transaction.commit()
+    }
 
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    WildChoiceTheme {
-        Greeting("Android")
+    private fun navigateToDashboard() {
+        val intent = Intent(this, DashboardActivity::class.java)
+        startActivity(intent)
+        finish()
+    }
+
+    override fun onLoginSuccess(user: Any) {
+        navigateToDashboard()
+    }
+
+    override fun onNavigateToRegister() {
+        val transaction = supportFragmentManager.beginTransaction()
+        transaction.replace(R.id.fragment_container, com.example.wildchoice.ui.authentication.RegisterFragment())
+        transaction.addToBackStack(null)
+        transaction.commit()
     }
 }
+

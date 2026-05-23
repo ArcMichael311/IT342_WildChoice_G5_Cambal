@@ -1,3 +1,27 @@
 <resources>
     <string name="app_name">WildChoice</string>
+    <string name="navigation_menu">Navigation menu</string>
+    
+    <!-- Auth Strings -->
+    <string name="login">Login</string>
+    <string name="register">Register</string>
+    <string name="email">Email</string>
+    <string name="password">Password</string>
+    <string name="confirm_password">Confirm Password</string>
+    <string name="username">Username</string>
+    <string name="enter_email">Enter your email</string>
+    <string name="enter_password">Enter your password</string>
+    <string name="enter_username">Enter your username</string>
+    <string name="no_account_register">Don\'t have an account? Register</string>
+    <string name="have_account_login">Already have an account? Login</string>
+    
+    <!-- Dashboard Strings -->
+    <string name="dashboard">Dashboard</string>
+    <string name="voting_polls">Voting Polls</string>
+    <string name="vote_cast">Vote Cast</string>
+    <string name="results">Results</string>
+    <string name="profile">Profile</string>
+    <string name="user_verification">User Verification</string>
+    <string name="sidebar">Sidebar</string>
+    <string name="logout">Logout</string>
 </resources>
